@@ -139,6 +139,13 @@ function safeMessage(value) {
   }
   return REDACTED;
 }
+function namingTheCall(message, tags) {
+  const route = tags?.["http.route"];
+  if (!route) return message;
+  const call = [tags["http.method"], route].filter(Boolean).join(" ");
+  const code = message === REDACTED ? tags["error.code"] : void 0;
+  return `${message} (${[code, call].filter(Boolean).join(", ")})`;
+}
 var BREADCRUMB_CATEGORIES = /* @__PURE__ */ new Set([
   "xhr",
   "fetch",
@@ -205,12 +212,16 @@ function strictEvent(event, opts) {
       return output;
     });
   }
-  if (event.message !== void 0) safe.message = safeMessage(event.message);
-  if (event.logentry !== void 0) {
-    safe.logentry = { message: safeMessage(event.logentry.message) };
-  }
   const tags = safeTags(event.tags, opts);
   if (tags) safe.tags = tags;
+  if (event.message !== void 0) {
+    safe.message = namingTheCall(safeMessage(event.message), tags);
+  }
+  if (event.logentry !== void 0) {
+    safe.logentry = {
+      message: namingTheCall(safeMessage(event.logentry.message), tags)
+    };
+  }
   if (event.exception?.values) {
     safe.exception = {
       values: event.exception.values.map((exception) => {
@@ -221,7 +232,9 @@ function strictEvent(event, opts) {
         if (typeof exception.thread_id === "number" || typeof exception.thread_id === "string" && /^[a-f0-9-]{1,64}$/i.test(exception.thread_id)) {
           output.thread_id = exception.thread_id;
         }
-        if (exception.value !== void 0) output.value = safeMessage(exception.value);
+        if (exception.value !== void 0) {
+          output.value = namingTheCall(safeMessage(exception.value), tags);
+        }
         const stacktrace = exception.stacktrace;
         if (stacktrace?.frames) {
           output.stacktrace = {
