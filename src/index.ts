@@ -198,6 +198,21 @@ function safeMessage(value: unknown): string {
   return REDACTED;
 }
 
+/**
+ * GlitchTip titles an issue with the error's type and message only, so every
+ * failed call read "AxiosError: Network Error", whichever endpoint it was.
+ * The method and route tags, already validated, name the call in the title:
+ * "Network Error (GET /messages/:param)". A message that had to be redacted
+ * keeps its error code: "[REDACTED] (ERR_NETWORK, GET /analytics)".
+ */
+function namingTheCall(message: string, tags?: Record<string, string>): string {
+  const route = tags?.['http.route'];
+  if (!route) return message;
+  const call = [tags['http.method'], route].filter(Boolean).join(' ');
+  const code = message === REDACTED ? tags['error.code'] : undefined;
+  return `${message} (${[code, call].filter(Boolean).join(', ')})`;
+}
+
 const BREADCRUMB_CATEGORIES = new Set([
   'xhr',
   'fetch',
@@ -284,13 +299,17 @@ function strictEvent(event: SentryEventLike, opts?: StrictOptions): SentryEventL
     });
   }
 
-  if (event.message !== undefined) safe.message = safeMessage(event.message);
-  if (event.logentry !== undefined) {
-    safe.logentry = { message: safeMessage(event.logentry.message) };
-  }
-
   const tags = safeTags(event.tags, opts);
   if (tags) safe.tags = tags;
+
+  if (event.message !== undefined) {
+    safe.message = namingTheCall(safeMessage(event.message), tags);
+  }
+  if (event.logentry !== undefined) {
+    safe.logentry = {
+      message: namingTheCall(safeMessage(event.logentry.message), tags),
+    };
+  }
 
   if (event.exception?.values) {
     safe.exception = {
@@ -306,7 +325,9 @@ function strictEvent(event: SentryEventLike, opts?: StrictOptions): SentryEventL
         ) {
           output.thread_id = exception.thread_id;
         }
-        if (exception.value !== undefined) output.value = safeMessage(exception.value);
+        if (exception.value !== undefined) {
+          output.value = namingTheCall(safeMessage(exception.value), tags);
+        }
 
         const stacktrace = exception.stacktrace as
           | { frames?: Array<Record<string, unknown>> }

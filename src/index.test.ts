@@ -531,6 +531,64 @@ describe('safe technical context', () => {
     }
   });
 
+  it('names the failed call in the title', () => {
+    const output = scrubEvent(
+      {
+        exception: { values: [{ type: 'AxiosError', value: 'Network Error' }] },
+        tags: { 'http.method': 'GET', 'http.route': '/messages/:param', 'error.code': 'ERR_NETWORK' },
+      },
+      { routeWords: ['messages'] },
+    );
+    expect(output.exception?.values?.[0].value).toBe('Network Error (GET /messages/:param)');
+  });
+
+  it('keeps the error code beside a redacted message', () => {
+    const output = scrubEvent(
+      {
+        message: 'Votre connexion a été interrompue, Jane',
+        exception: { values: [{ type: 'AxiosError', value: 'Votre connexion a été interrompue, Jane' }] },
+        tags: { 'http.method': 'GET', 'http.route': '/analytics', 'error.code': 'ERR_NETWORK' },
+      },
+      { routeWords: ['analytics'] },
+    );
+    expect(output.message).toBe('[REDACTED] (ERR_NETWORK, GET /analytics)');
+    expect(output.exception?.values?.[0].value).toBe('[REDACTED] (ERR_NETWORK, GET /analytics)');
+  });
+
+  it('names a page without a method, and nothing without a route', () => {
+    const page = scrubEvent(
+      {
+        exception: { values: [{ type: 'Error', value: 'Minified React error #418' }] },
+        tags: { 'http.route': '/providers/jane-doe', runtime: 'browser' },
+      },
+      { routeWords: ['providers'] },
+    );
+    expect(page.exception?.values?.[0].value).toBe('Minified React error #418 (/providers/:param)');
+
+    const none = scrubEvent({
+      exception: { values: [{ type: 'AxiosError', value: 'Network Error' }] },
+      tags: { 'error.code': 'ERR_NETWORK' },
+    });
+    expect(none.exception?.values?.[0].value).toBe('Network Error');
+  });
+
+  it('builds the title only from validated tags', () => {
+    const output = scrubEvent(
+      {
+        message: 'Network Error',
+        exception: { values: [{ type: 'AxiosError', value: 'Network Error' }] },
+        tags: {
+          'http.method': 'get jane',
+          'http.route': '/users/jane@example.com?token=abc',
+          'error.code': 'jane@example.com',
+        },
+      },
+      { routeWords: ['users'] },
+    );
+    expect(output.exception?.values?.[0].value).toBe('Network Error (/users/:param)');
+    expect(JSON.stringify(output)).not.toMatch(/jane|example|token|abc/);
+  });
+
   it('keeps a fingerprint made only of already-safe values', () => {
     const output = scrubEvent(
       {
